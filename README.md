@@ -16,6 +16,8 @@ BharatRent/
 │   ├── Middleware/          # API error responses
 │   ├── Properties/
 │   ├── wwwroot/uploads/     # Legacy local images, if any
+│   ├── .dockerignore
+│   ├── Dockerfile
 │   ├── Program.cs
 │   ├── appsettings.json
 │   └── BharatRent.csproj    # The single ASP.NET Core Web API project (.NET 8)
@@ -64,6 +66,43 @@ For Railway production, set `ConnectionStrings__DefaultConnection` as a Railway 
 For Railway, configure `Cloudinary__CloudName`, `Cloudinary__ApiKey`, and `Cloudinary__ApiSecret` in the backend service's environment settings. Also configure `Email__SmtpHost`, `Email__SmtpPort`, `Email__Username`, `Email__Password`, `Email__FromEmail`, `Email__FrontendUrl` (the deployed frontend URL), and `Email__EnableSsl`. Keep Cloudinary and SMTP credentials out of source control. Email delivery failures are logged and do not undo saved account, booking, or priority-request changes.
 
 If any database or signing-key credentials were previously committed, rotate them with their providers; removing values from the current configuration file does not remove them from Git history.
+
+## Containerize and deploy the backend to Render
+
+The Docker image contains only the ASP.NET Core backend. Angular remains a separate Vercel deployment, and MySQL remains on Railway. The Docker build excludes all `appsettings*.json` and local environment/secret files; provide configuration as environment variables instead.
+
+Configure these variables in the Render service:
+
+| Render variable | Value |
+| --- | --- |
+| `ASPNETCORE_ENVIRONMENT` | `Production` |
+| `ConnectionStrings__DefaultConnection` | Railway MySQL connection string using its reachable public host and port, with `SslMode=Required` |
+| `Jwt__Key` | Private random signing key at least 32 bytes long |
+| `Jwt__Issuer` | `BharatRent` |
+| `Jwt__Audience` | `BharatRent` |
+| `AllowedOrigins__0` | Exact deployed Vercel origin, such as `https://your-project.vercel.app` (no trailing slash) |
+| `Cloudinary__CloudName`, `Cloudinary__ApiKey`, `Cloudinary__ApiSecret` | Cloudinary credentials |
+| `Email__SmtpHost`, `Email__SmtpPort`, `Email__Username`, `Email__Password`, `Email__FromEmail` | SMTP settings |
+| `Email__FrontendUrl` | Deployed Vercel frontend URL |
+| `Email__EnableSsl` | `true` |
+
+Set additional allowed frontend origins using `AllowedOrigins__1`, `AllowedOrigins__2`, and so on. Render supplies `PORT` at runtime; the container binds to `0.0.0.0` on that port (or port 8080 when running locally). Do not set the database host to `localhost`. The API creates/updates tables at startup, so the Railway database user must have the needed schema permissions.
+
+For a local container run, create an uncommitted `backend\.env.docker` with the same variables, using `AllowedOrigins__0=http://localhost:4200`. From the repository root, build and run:
+
+```powershell
+Set-Location backend
+docker build --tag bharatrent-api .
+docker run --rm --name bharatrent-api --publish 8080:8080 --env-file .env.docker --env PORT=8080 bharatrent-api
+```
+
+In another terminal, check the public property-search endpoint (with a reachable configured database):
+
+```powershell
+curl.exe --fail http://localhost:8080/api/properties
+```
+
+In Render, choose Docker as the runtime and set the service's **Root Directory** to `backend`; Render will use `backend\Dockerfile` and the backend directory as the build context. Leave `PORT` to Render's runtime configuration.
 
 The API creates tables and indexes on first start. It adds profile-photo, view-alert, listing-view, and booking-consent/duration columns to existing tables, and creates search-preference, priority-request, and private-document tables without deleting existing data. Existing accounts are treated as verified. This is a targeted schema update, not a general migration system.
 
