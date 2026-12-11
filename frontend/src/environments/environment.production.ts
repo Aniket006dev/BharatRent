@@ -1,3 +1,4 @@
 export const environment = {
-  apiUrl: '/api'
+  production: true,
+  apiUrl: 'https://bharatrent-api.onrender.com/api'
 };
