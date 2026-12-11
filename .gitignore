@@ -1,0 +1,17 @@
+# .NET
+**/bin/
+**/obj/
+*.user
+*.suo
+backend/wwwroot/uploads/*
+!backend/wwwroot/uploads/.gitkeep
+
+# Angular / Node
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+
+# Local configuration
+**/appsettings.*.local.json
+.env
+.env.*
