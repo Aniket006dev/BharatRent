@@ -1,4 +1,5 @@
 import { DecimalPipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -210,7 +211,10 @@ import { getErrorMessage } from '../../shared/error-message';
               <p class="eyebrow">RENT THIS PLACE</p>
               <h2>Find a home that fits</h2>
               <p class="booking-hint">Sign in with a tenant account to request this stay.</p>
-              <a class="button button-primary" routerLink="/login">Log in to continue <span>↗</span></a>
+              <a class="button button-primary" routerLink="/login"
+                [queryParams]="{ returnUrl: '/properties/' + place.id }">
+                Log in to request this stay <span>↗</span>
+              </a>
             </aside>
           }
         </div>
@@ -325,7 +329,7 @@ export class PropertyDetailComponent implements OnInit {
         this.bookingLoading.set(false);
       },
       error: (error: unknown) => {
-        this.error.set(getErrorMessage(error));
+        this.error.set(this.getRequestErrorMessage(error));
         this.bookingLoading.set(false);
       }
     });
@@ -362,7 +366,7 @@ export class PropertyDetailComponent implements OnInit {
       },
       error: (error: unknown) => {
         this.priorityRequestLoading.set(false);
-        this.priorityError.set(getErrorMessage(error));
+        this.priorityError.set(this.getRequestErrorMessage(error));
       }
     });
   }
@@ -441,6 +445,15 @@ export class PropertyDetailComponent implements OnInit {
         },
         error: (error: unknown) => this.availabilityError.set(getErrorMessage(error))
       });
+  }
+
+  private getRequestErrorMessage(error: unknown): string {
+    if (error instanceof HttpErrorResponse && error.status === 401) {
+      this.auth.logout();
+      return 'Your session has expired. Log in again to continue your request.';
+    }
+
+    return getErrorMessage(error);
   }
 }
 

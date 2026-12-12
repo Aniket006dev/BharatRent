@@ -19,7 +19,9 @@ import { getErrorMessage } from '../../shared/error-message';
         <p class="eyebrow">{{ isRegister() ? 'Let’s get to know you' : 'Your BharatRent account' }}</p>
         <h2>{{ isRegister() ? 'Create your account' : 'Log in' }}</h2>
         <p class="auth-switch">{{ isRegister() ? 'Already have an account?' : 'New to BharatRent?' }}
-          <a [routerLink]="isRegister() ? '/login' : '/register'">{{ isRegister() ? 'Log in' : 'Create an account' }}</a>
+          <a [routerLink]="isRegister() ? '/login' : '/register'" queryParamsHandling="preserve">
+            {{ isRegister() ? 'Log in' : 'Create an account' }}
+          </a>
         </p>
         @if (error()) { <p class="notice notice-error" role="alert">{{ error() }}</p> }
         @if (success()) {
@@ -64,7 +66,9 @@ import { getErrorMessage } from '../../shared/error-message';
           </button>
         </form>
         @if (!isRegister()) {
-          <p class="auth-switch"><a routerLink="/forgot-password">Forgot your password?</a></p>
+          <p class="auth-switch">
+            <a routerLink="/forgot-password" queryParamsHandling="preserve">Forgot your password?</a>
+          </p>
         }
         <p class="privacy-note">Your personal information stays private and is only shared when needed to manage your rental.</p>
         }
@@ -150,7 +154,11 @@ export class AuthPageComponent implements OnInit {
     this.auth.login(values.email, values.password).subscribe({
       next: () => {
         this.loading.set(false);
-        void this.router.navigate(['/dashboard']);
+        const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+        const destination = returnUrl?.startsWith('/') && !returnUrl.startsWith('//')
+          ? returnUrl
+          : '/dashboard';
+        void this.router.navigateByUrl(destination);
       },
       error: (error: unknown) => {
         this.error.set(getErrorMessage(error));
