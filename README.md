@@ -50,20 +50,20 @@ dotnet user-secrets set "Cloudinary:ApiKey" "<api-key>" --project backend\Bharat
 dotnet user-secrets set "Cloudinary:ApiSecret" "<api-secret>" --project backend\BharatRent.csproj
 ```
 
-The Cloudinary folder defaults to `bharatrent/properties`. Profile photos go to `bharatrent/profiles`; booking documents are uploaded as authenticated/private assets and are not emailed. Keep the Cloudinary API secret out of source control. Configure SMTP in user secrets to send verification, password-reset, booking, and priority-request emails. Use the credentials and sender address supplied by your SMTP provider:
+The Cloudinary folder defaults to `bharatrent/properties`. Profile photos go to `bharatrent/profiles`; booking documents are uploaded as authenticated/private assets and are not emailed. Keep the Cloudinary API secret out of source control. Configure Gmail API OAuth credentials in user secrets to send verification, password-reset, booking, and priority-request emails. The refresh token must have the `https://www.googleapis.com/auth/gmail.send` scope:
 
 ```powershell
-dotnet user-secrets set "Email:SmtpHost" "<smtp-host>" --project backend\BharatRent.csproj
-dotnet user-secrets set "Email:SmtpPort" "587" --project backend\BharatRent.csproj
-dotnet user-secrets set "Email:Username" "<smtp-username>" --project backend\BharatRent.csproj
-dotnet user-secrets set "Email:Password" "<smtp-password-or-app-password>" --project backend\BharatRent.csproj
-dotnet user-secrets set "Email:FromEmail" "<verified-sender-address>" --project backend\BharatRent.csproj
+dotnet user-secrets set "Google:ClientId" "<oauth-client-id>" --project backend\BharatRent.csproj
+dotnet user-secrets set "Google:ClientSecret" "<oauth-client-secret>" --project backend\BharatRent.csproj
+dotnet user-secrets set "Google:RefreshToken" "<gmail-refresh-token>" --project backend\BharatRent.csproj
+dotnet user-secrets set "Google:SenderEmail" "<verified-gmail-sender>" --project backend\BharatRent.csproj
+dotnet user-secrets set "Email:FromName" "BharatRent" --project backend\BharatRent.csproj
 dotnet user-secrets set "Email:FrontendUrl" "http://localhost:4200" --project backend\BharatRent.csproj
 ```
 
 For Railway production, set `ConnectionStrings__DefaultConnection` as a Railway service variable to a MySQL connection string using the database's **public host and port**, for example `Server=<public-host>;Port=<public-port>;Database=<database>;User ID=<user>;Password=<password>;SslMode=Required`. Also set `Jwt__Key` to a private random key of at least 32 bytes, `ASPNETCORE_ENVIRONMENT` to `Production`, and `AllowedOrigins__0` to the deployed frontend origin. Do not commit these values or put production credentials in `appsettings.json`.
 
-For Railway, configure `Cloudinary__CloudName`, `Cloudinary__ApiKey`, and `Cloudinary__ApiSecret` in the backend service's environment settings. Also configure `Email__SmtpHost`, `Email__SmtpPort`, `Email__Username`, `Email__Password`, `Email__FromEmail`, `Email__FrontendUrl` (the deployed frontend URL), and `Email__EnableSsl`. Keep Cloudinary and SMTP credentials out of source control. Email delivery failures are logged and do not undo saved account, booking, or priority-request changes.
+For Railway, configure `Cloudinary__CloudName`, `Cloudinary__ApiKey`, and `Cloudinary__ApiSecret` in the backend service's environment settings. Also configure `Google__ClientId`, `Google__ClientSecret`, `Google__RefreshToken`, `Google__SenderEmail`, `Email__FromName`, and `Email__FrontendUrl` (the deployed frontend URL). Keep Cloudinary and Gmail OAuth credentials out of source control. Email delivery failures are logged and do not undo saved account, booking, or priority-request changes.
 
 If any database or signing-key credentials were previously committed, rotate them with their providers; removing values from the current configuration file does not remove them from Git history.
 
@@ -82,9 +82,9 @@ Configure these variables in the Render service:
 | `Jwt__Audience` | `BharatRent` |
 | `AllowedOrigins__0` | Exact deployed Vercel origin, such as `https://your-project.vercel.app` (no trailing slash) |
 | `Cloudinary__CloudName`, `Cloudinary__ApiKey`, `Cloudinary__ApiSecret` | Cloudinary credentials |
-| `Email__SmtpHost`, `Email__SmtpPort`, `Email__Username`, `Email__Password`, `Email__FromEmail` | SMTP settings |
+| `Google__ClientId`, `Google__ClientSecret`, `Google__RefreshToken`, `Google__SenderEmail` | Gmail API OAuth credentials |
 | `Email__FrontendUrl` | Deployed Vercel frontend URL |
-| `Email__EnableSsl` | `true` |
+| `Email__FromName` | Email sender display name |
 
 Set additional allowed frontend origins using `AllowedOrigins__1`, `AllowedOrigins__2`, and so on. Render supplies `PORT` at runtime; the container binds to `0.0.0.0` on that port (or port 8080 when running locally). Do not set the database host to `localhost`. The API creates/updates tables at startup, so the Railway database user must have the needed schema permissions.
 

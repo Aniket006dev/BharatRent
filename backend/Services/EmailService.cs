@@ -1,12 +1,19 @@
 using System.Net;
 using System.Net.Mail;
-using System.Net.Sockets;
-using System.Security.Authentication;
-using Microsoft.AspNetCore.WebUtilities;
+using System.Text;
+using Google;
+using Google.Apis.Auth.OAuth2;
+using Google.Apis.Auth.OAuth2.Flows;
+using Google.Apis.Auth.OAuth2.Responses;
+using Google.Apis.Gmail.v1;
+using Google.Apis.Services;
+using Google.Apis.Gmail.v1.Data;
 
 namespace BharatRent.Services;
 
-public sealed class EmailService(IConfiguration configuration, ILogger<EmailService> logger)
+public sealed class EmailService(
+    IConfiguration configuration,
+    ILogger<EmailService> logger)
 {
     public Task<bool> SendVerificationAsync(
         string email,
@@ -140,17 +147,25 @@ public sealed class EmailService(IConfiguration configuration, ILogger<EmailServ
             $"is now {status.ToLowerInvariant()}. Log in to BharatRent for details.",
             cancellationToken);
 
-    private bool TryBuildLink(string route, string email, string token, out string link)
+    private bool TryBuildLink(
+        string route,
+        string email,
+        string token,
+        out string link)
     {
         var frontendUrl = configuration["Email:FrontendUrl"]?.TrimEnd('/');
+
         if (string.IsNullOrWhiteSpace(frontendUrl))
         {
-            logger.LogError("Email:FrontendUrl is not configured; authentication email was not sent.");
+            logger.LogError(
+                "Email:FrontendUrl is not configured; authentication email was not sent.");
+
             link = string.Empty;
             return false;
         }
 
         link = $"{frontendUrl}/{route}?email={WebUtility.UrlEncode(email)}&token={WebUtility.UrlEncode(token)}";
+
         return true;
     }
 
@@ -160,73 +175,141 @@ public sealed class EmailService(IConfiguration configuration, ILogger<EmailServ
         string body,
         CancellationToken cancellationToken)
     {
-        var host = configuration["Email:SmtpHost"];
-        var fromEmail = configuration["Email:FromEmail"];
-        var port = configuration.GetValue<int?>("Email:SmtpPort");
-        if (string.IsNullOrWhiteSpace(host) ||
-            string.IsNullOrWhiteSpace(fromEmail) ||
-            port is null or < 1 or > 65535)
-        {
-            logger.LogError("SMTP settings are incomplete; an email was not sent.");
-            return false;
-        }
+        var clientId = configuration["Google:ClientId"];
+        var clientSecret = configuration["Google:ClientSecret"];
+        var refreshToken = configuration["Google:RefreshToken"];
+        var senderEmail = configuration["Google:SenderEmail"];
 
-        var username = configuration["Email:Username"];
-        var password = configuration["Email:Password"];
-        if (string.IsNullOrWhiteSpace(username) != string.IsNullOrWhiteSpace(password))
+        if (string.IsNullOrWhiteSpace(clientId) ||
+            string.IsNullOrWhiteSpace(clientSecret) ||
+            string.IsNullOrWhiteSpace(refreshToken) ||
+            string.IsNullOrWhiteSpace(senderEmail))
         {
-            logger.LogError("SMTP username and password must either both be set or both be empty.");
+            logger.LogError(
+                "Google Gmail API configuration is incomplete; email was not sent.");
+
             return false;
         }
 
         try
         {
-            using var message = new MailMessage
-            {
-                From = new MailAddress(fromEmail, configuration["Email:FromName"] ?? "BharatRent"),
-                Subject = subject,
-                Body = body
-            };
-            message.To.Add(new MailAddress(to));
+            var sender = new MailAddress(senderEmail);
+            var recipient = new MailAddress(to);
 
-            using var client = new SmtpClient(host, port.Value)
+            var flow = new GoogleAuthorizationCodeFlow(
+                new GoogleAuthorizationCodeFlow.Initializer
+                {
+                    ClientSecrets = new ClientSecrets
+                    {
+                        ClientId = clientId,
+                        ClientSecret = clientSecret
+                    },
+                    Scopes = [GmailService.Scope.GmailSend]
+                });
+
+            var credential = new UserCredential(
+                flow,
+                sender.Address,
+                new TokenResponse
+                {
+                    RefreshToken = refreshToken
+                });
+
+            // Obtain a fresh access token using the stored refresh token.
+            var refreshed = await credential.RefreshTokenAsync(
+                cancellationToken);
+
+            if (!refreshed)
             {
-                EnableSsl = configuration.GetValue("Email:EnableSsl", true),
-                DeliveryMethod = SmtpDeliveryMethod.Network,
-                Timeout = 20000
-            };
-            if (!string.IsNullOrWhiteSpace(username))
-            {
-                client.Credentials = new NetworkCredential(username, password);
+                logger.LogError(
+                    "Google could not refresh the Gmail API access token.");
+
+                return false;
             }
 
-            await client.SendMailAsync(message, cancellationToken);
+            using var gmailService = new GmailService(
+                new BaseClientService.Initializer
+                {
+                    HttpClientInitializer = credential,
+                    ApplicationName = "BharatRent"
+                });
+
+            var encodedSubject = Convert.ToBase64String(
+                Encoding.UTF8.GetBytes(subject));
+
+            var encodedBody = Convert.ToBase64String(
+                Encoding.UTF8.GetBytes(body));
+
+            var fromName = (configuration["Email:FromName"] ?? "BharatRent")
+                .Replace("\r", string.Empty)
+                .Replace("\n", string.Empty)
+                .Replace("\"", "'");
+
+            var mimeMessage =
+                $"From: \"{fromName}\" <{sender.Address}>\r\n" +
+                $"To: {recipient.Address}\r\n" +
+                $"Subject: =?UTF-8?B?{encodedSubject}?=\r\n" +
+                "MIME-Version: 1.0\r\n" +
+                "Content-Type: text/plain; charset=UTF-8\r\n" +
+                "Content-Transfer-Encoding: base64\r\n\r\n" +
+                encodedBody;
+
+            var gmailMessage = new Message
+            {
+                Raw = Base64UrlEncode(
+                    Encoding.UTF8.GetBytes(mimeMessage))
+            };
+
+            await gmailService.Users.Messages.Send(
+                    gmailMessage,
+                    "me")
+                .ExecuteAsync(cancellationToken);
+
+            logger.LogInformation(
+                "Email successfully submitted to Gmail for {Recipient}.",
+                recipient.Address);
+
             return true;
         }
-        catch (SmtpException exception)
+        catch (GoogleApiException exception)
         {
-            logger.LogError(exception, "SMTP could not deliver an email.");
+            logger.LogError(
+                exception,
+                "Gmail API rejected the email request.");
+
             return false;
         }
-        catch (IOException exception)
+        catch (TokenResponseException exception)
         {
-            logger.LogError(exception, "Network I/O failed while sending an email.");
+            logger.LogError(
+                exception,
+                "Google rejected or could not refresh the Gmail OAuth refresh token.");
+
             return false;
         }
-        catch (SocketException exception)
+        catch (HttpRequestException exception)
         {
-            logger.LogError(exception, "SMTP host could not be reached.");
-            return false;
-        }
-        catch (AuthenticationException exception)
-        {
-            logger.LogError(exception, "SMTP TLS authentication failed.");
+            logger.LogError(
+                exception,
+                "Network error while communicating with Gmail API.");
+
             return false;
         }
         catch (FormatException exception)
         {
-            logger.LogError(exception, "Email configuration or recipient address is invalid.");
+            logger.LogError(
+                exception,
+                "Invalid email address or email configuration.");
+
             return false;
         }
+    }
+
+    private static string Base64UrlEncode(byte[] input)
+    {
+        return Convert.ToBase64String(input)
+            .Replace('+', '-')
+            .Replace('/', '_')
+            .TrimEnd('=');
     }
 }
