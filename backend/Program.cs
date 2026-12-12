@@ -112,6 +112,7 @@ static async Task EnsureSchemaColumnsAsync(
         ("Properties", "LastViewAlertCount", "int NOT NULL DEFAULT 0"),
         ("Bookings", "RentalDurationMonths", "int NULL"),
         ("Bookings", "TenantContactConsentAtUtc", "datetime(6) NULL"),
+        ("Bookings", "ConfirmedAtUtc", "datetime(6) NULL"),
         ("PriorityRequests", "TenantContactConsentAtUtc", "datetime(6) NULL")
     };
     var connection = database.Database.GetDbConnection();

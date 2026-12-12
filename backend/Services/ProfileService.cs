@@ -18,6 +18,20 @@ public sealed class ProfileService(
         return user is null ? null : ToResponse(user);
     }
 
+    public async Task<UserResponse> UpdateAsync(
+        string userId,
+        UpdateProfileRequest request,
+        CancellationToken cancellationToken)
+    {
+        var id = ParseUserId(userId);
+        var user = await database.Users.FirstOrDefaultAsync(item => item.Id == id, cancellationToken)
+            ?? throw new ApiException(StatusCodes.Status404NotFound, "Your account could not be found.");
+        user.FullName = request.FullName.Trim();
+        user.PhoneNumber = request.PhoneNumber.Trim();
+        await database.SaveChangesAsync(cancellationToken);
+        return ToResponse(user);
+    }
+
     public async Task<UserResponse> UploadPhotoAsync(
         string userId,
         IFormFile photo,

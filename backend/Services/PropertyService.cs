@@ -35,8 +35,15 @@ public sealed class PropertyService(
 
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 50);
+        var now = DateTime.UtcNow;
         var query = database.Properties.AsNoTracking()
-            .Where(property => property.Status == "Available");
+            .Where(property =>
+                property.Status == "Available" &&
+                !database.Bookings.Any(booking =>
+                    booking.PropertyId == property.Id &&
+                    booking.Status == "Confirmed" &&
+                    booking.CheckInUtc <= now &&
+                    booking.CheckOutUtc > now));
 
         if (!string.IsNullOrWhiteSpace(city))
         {
@@ -85,7 +92,8 @@ public sealed class PropertyService(
 
     public async Task<PropertyResponse?> GetAsync(
         string id,
-        bool countView,
+        string? viewerId,
+        bool isTenant,
         CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(id, out var propertyId))
@@ -93,7 +101,22 @@ public sealed class PropertyService(
             return null;
         }
 
-        if (countView)
+        var property = await database.Properties.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == propertyId, cancellationToken);
+        if (property is null)
+        {
+            return null;
+        }
+
+        var viewerIsOwner = Guid.TryParse(viewerId, out var viewerGuid) &&
+            viewerGuid == property.LandlordId;
+        if (!viewerIsOwner && property.Status != "Available")
+        {
+            return null;
+        }
+
+        var occupied = await IsOccupiedAsync(propertyId, cancellationToken);
+        if (isTenant && !viewerIsOwner && !occupied)
         {
             var incremented = await database.Properties
                 .Where(item => item.Id == propertyId && item.Status == "Available")
@@ -104,24 +127,41 @@ public sealed class PropertyService(
             {
                 return null;
             }
-        }
-
-        var property = await database.Properties.AsNoTracking()
-            .FirstOrDefaultAsync(
-                item => item.Id == propertyId && item.Status == "Available",
-                cancellationToken);
-        if (property is null)
-        {
-            return null;
-        }
-
-        if (countView)
-        {
+            property.ViewCount++;
             await SendViewAlertIfNeededAsync(property, cancellationToken);
         }
 
         var responses = await ToResponsesAsync([property], cancellationToken);
         return responses[0];
+    }
+
+    public async Task<PropertyAvailabilityResponse?> GetAvailabilityAsync(
+        string id,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(id, out var propertyId) ||
+            !await database.Properties.AsNoTracking().AnyAsync(
+                property => property.Id == propertyId && property.Status == "Available",
+                cancellationToken))
+        {
+            return null;
+        }
+
+        var now = DateTime.UtcNow;
+        var ranges = await database.Bookings.AsNoTracking()
+            .Where(booking =>
+                booking.PropertyId == propertyId &&
+                (booking.Status == "Confirmed" || booking.Status == "Pending") &&
+                booking.CheckOutUtc > now)
+            .OrderBy(booking => booking.CheckInUtc)
+            .Select(booking => new { booking.CheckInUtc, booking.CheckOutUtc })
+            .ToListAsync(cancellationToken);
+
+        return new PropertyAvailabilityResponse(
+            propertyId.ToString(),
+            ranges.Select(range => new PropertyUnavailableRange(
+                DateOnly.FromDateTime(range.CheckInUtc),
+                DateOnly.FromDateTime(range.CheckOutUtc))).ToList());
     }
 
     public async Task<IReadOnlyList<PropertyResponse>> GetMineAsync(
@@ -250,6 +290,24 @@ public sealed class PropertyService(
             .AnyAsync(
                 booking => booking.PropertyId == propertyId && booking.Status == "Confirmed",
                 cancellationToken);
+        var activePriorityRequests = await database.PriorityRequests.AsNoTracking()
+            .Where(request =>
+                request.PropertyId == propertyId &&
+                request.Status == "Active" &&
+                request.ExpiresAtUtc > DateTime.UtcNow)
+            .OrderBy(request => request.CreatedAtUtc)
+            .Select(request => new
+            {
+                request.TenantId,
+                request.CreatedAtUtc,
+                request.ExpiresAtUtc
+            })
+            .ToListAsync(cancellationToken);
+        var priorityTenantIds = activePriorityRequests.Select(request => request.TenantId).Distinct().ToArray();
+        var priorityTenants = await database.Users.AsNoTracking()
+            .Where(tenant => priorityTenantIds.Contains(tenant.Id))
+            .Select(tenant => new { tenant.Id, tenant.FullName })
+            .ToDictionaryAsync(tenant => tenant.Id, cancellationToken);
         var suggestion = confirmedBookings
             ? "This listing has a confirmed booking."
             : response.PricingSuggestion ?? "There is not enough recent marketplace data for a suggestion.";
@@ -262,7 +320,14 @@ public sealed class PropertyService(
             pendingBookings,
             response.LocalAverageMonthlyRent,
             response.PricingSuggestion is null ? null : response.LocalAverageMonthlyRent,
-            suggestion);
+            suggestion,
+            activePriorityRequests
+                .Where(request => priorityTenants.ContainsKey(request.TenantId))
+                .Select(request => new PriorityRequestSummary(
+                    priorityTenants[request.TenantId].FullName,
+                    new DateTimeOffset(DateTime.SpecifyKind(request.CreatedAtUtc, DateTimeKind.Utc)),
+                    new DateTimeOffset(DateTime.SpecifyKind(request.ExpiresAtUtc, DateTimeKind.Utc))))
+                .ToList());
     }
 
     public async Task<bool> DeleteAsync(string id, string landlordId, CancellationToken cancellationToken)
@@ -379,8 +444,13 @@ public sealed class PropertyService(
 
         var now = DateTime.UtcNow;
         var propertyIds = properties.Select(property => property.Id).ToArray();
+        var landlordIds = properties.Select(property => property.LandlordId).Distinct().ToArray();
         var cities = properties.Select(property => property.City).Distinct().ToArray();
         var types = properties.Select(property => property.PropertyType).Distinct().ToArray();
+        var landlords = await database.Users.AsNoTracking()
+            .Where(user => landlordIds.Contains(user.Id))
+            .Select(user => new { user.Id, user.FullName, user.ProfileImageUrl })
+            .ToDictionaryAsync(user => user.Id, cancellationToken);
         var preferences = await database.TenantSearchPreferences.AsNoTracking()
             .Where(preference => preference.UpdatedAtUtc >= now.AddDays(-30))
             .ToListAsync(cancellationToken);
@@ -412,9 +482,20 @@ public sealed class PropertyService(
                 Confirmed = group.Count(booking => booking.Status == "Confirmed")
             })
             .ToDictionaryAsync(item => item.PropertyId, cancellationToken);
+        var occupiedPropertyIds = (await database.Bookings.AsNoTracking()
+            .Where(booking =>
+                propertyIds.Contains(booking.PropertyId) &&
+                booking.Status == "Confirmed" &&
+                booking.CheckInUtc <= now &&
+                booking.CheckOutUtc > now)
+            .Select(booking => booking.PropertyId)
+            .Distinct()
+            .ToListAsync(cancellationToken))
+            .ToHashSet();
 
         return properties.Select(property =>
         {
+            var landlord = landlords[property.LandlordId];
             var matches = preferences.Count(preference =>
                 string.Equals(preference.City, property.City, StringComparison.OrdinalIgnoreCase) &&
                 (string.IsNullOrWhiteSpace(preference.PropertyType) ||
@@ -444,6 +525,8 @@ public sealed class PropertyService(
             return new PropertyResponse(
                 property.Id.ToString(),
                 property.LandlordId.ToString(),
+                landlord.FullName,
+                landlord.ProfileImageUrl,
                 property.Title,
                 property.Description,
                 property.PropertyType,
@@ -457,7 +540,7 @@ public sealed class PropertyService(
                 property.SecurityDeposit,
                 property.MaxOccupancy,
                 DateOnly.FromDateTime(property.AvailableFromUtc),
-                property.Status,
+                occupiedPropertyIds.Contains(property.Id) ? "Occupied" : property.Status,
                 property.Amenities,
                 property.ViewCount,
                 matches,
@@ -466,6 +549,18 @@ public sealed class PropertyService(
                 averageRent,
                 pricingSuggestion);
         }).ToList();
+    }
+
+    private Task<bool> IsOccupiedAsync(Guid propertyId, CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        return database.Bookings.AsNoTracking().AnyAsync(
+            booking =>
+                booking.PropertyId == propertyId &&
+                booking.Status == "Confirmed" &&
+                booking.CheckInUtc <= now &&
+                booking.CheckOutUtc > now,
+            cancellationToken);
     }
 
     private async Task SendViewAlertIfNeededAsync(

@@ -1,0 +1,22 @@
+@baseUrl = http://localhost:5144
+@token = replace-with-a-landlord-access-token
+@bookingId = replace-with-a-confirmed-booking-id
+
+### Update the signed-in profile
+PUT {{baseUrl}}/api/profile
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "fullName": "Aarav Sharma",
+  "phoneNumber": "+91 98765 43210"
+}
+
+### Read confirmed tenant details for a booking owned by this landlord
+GET {{baseUrl}}/api/bookings/{{bookingId}}/tenant-details
+Authorization: Bearer {{token}}
+
+### Nonexistent and unconfirmed bookings must not disclose tenant details
+GET {{baseUrl}}/api/bookings/00000000-0000-0000-0000-000000000000/tenant-details
+Authorization: Bearer {{token}}
+

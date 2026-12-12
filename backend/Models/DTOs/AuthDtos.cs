@@ -84,5 +84,15 @@ public sealed record UserResponse(
     string? ProfileImageUrl,
     bool ViewAlertsSubscribed);
 
+/// <summary>Updates the signed-in user's editable personal profile fields.</summary>
+public sealed record UpdateProfileRequest
+{
+    [Required, StringLength(120, MinimumLength = 2)]
+    public required string FullName { get; init; }
+
+    [Required, Phone, StringLength(30)]
+    public required string PhoneNumber { get; init; }
+}
+
 /// <summary>A signed-in account and its JWT.</summary>
 public sealed record AuthResponse(string Token, UserResponse User);

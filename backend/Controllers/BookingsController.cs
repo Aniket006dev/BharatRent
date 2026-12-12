@@ -44,6 +44,20 @@ public sealed class BookingsController(
         return booking is null ? NotFound() : Ok(booking);
     }
 
+    /// <summary>Returns consented tenant contacts for a confirmed booking on the landlord's own listing.</summary>
+    [Authorize(Roles = "Landlord")]
+    [HttpGet("{id}/tenant-details")]
+    public async Task<ActionResult<ConfirmedTenantDetailsResponse>> ConfirmedTenantDetails(
+        string id,
+        CancellationToken cancellationToken)
+    {
+        var details = await bookingService.GetConfirmedTenantDetailsAsync(
+            id,
+            CurrentUserId(),
+            cancellationToken);
+        return details is null ? NotFound() : Ok(details);
+    }
+
     [HttpGet("{id}/documents")]
     public async Task<ActionResult<IReadOnlyList<BookingDocumentResponse>>> Documents(
         string id,

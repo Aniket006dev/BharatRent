@@ -51,6 +51,7 @@ public sealed class BharatRentDbContext(DbContextOptions<BharatRentDbContext> op
             entity.HasKey(booking => booking.Id);
             entity.Property(booking => booking.Status).HasMaxLength(20).IsRequired();
             entity.Property(booking => booking.RentalDurationMonths);
+            entity.Property(booking => booking.ConfirmedAtUtc);
             entity.HasIndex(booking => new
             {
                 booking.PropertyId,

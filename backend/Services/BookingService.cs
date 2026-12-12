@@ -27,7 +27,7 @@ public sealed class BookingService(
             : request.CheckOutDate;
         var checkIn = request.CheckInDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
         var checkOut = checkOutDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-        if (request.CheckInDate < DateOnly.FromDateTime(DateTime.UtcNow) ||
+        if (request.CheckInDate < DateOnly.FromDateTime(DateTime.UtcNow.AddMinutes(330)) ||
             checkOutDate <= request.CheckInDate)
         {
             throw new ApiException(
@@ -92,13 +92,13 @@ public sealed class BookingService(
         await emailService.SendBookingRequestAsync(
             landlord.Email,
             tenant.FullName,
-            booking.TenantContactConsentAtUtc is null ? null : tenant.Email,
-            booking.TenantContactConsentAtUtc is null ? null : tenant.PhoneNumber,
+            null,
+            null,
             property.Title,
             request.CheckInDate,
             checkOutDate,
             cancellationToken);
-        return ToResponse(booking, property, tenant);
+        return ToResponse(booking, property, tenant, includeTenantContacts: true);
     }
 
     public async Task<IReadOnlyList<BookingResponse>> GetMineAsync(
@@ -145,7 +145,11 @@ public sealed class BookingService(
             .Where(booking => propertyById.ContainsKey(booking.PropertyId) &&
                 tenantById.ContainsKey(booking.TenantId))
             .Select(booking =>
-                ToResponse(booking, propertyById[booking.PropertyId], tenantById[booking.TenantId]))
+                ToResponse(
+                    booking,
+                    propertyById[booking.PropertyId],
+                    tenantById[booking.TenantId],
+                    includeTenantContacts: !isLandlord || booking.Status == "Confirmed"))
             .ToList();
     }
 
@@ -178,7 +182,67 @@ public sealed class BookingService(
 
         var tenant = await database.Users.AsNoTracking()
             .FirstOrDefaultAsync(item => item.Id == booking.TenantId, cancellationToken);
-        return tenant is null ? null : ToResponse(booking, property, tenant);
+        return tenant is null
+            ? null
+            : ToResponse(
+                booking,
+                property,
+                tenant,
+                includeTenantContacts: !isLandlord || booking.Status == "Confirmed");
+    }
+
+    public async Task<ConfirmedTenantDetailsResponse?> GetConfirmedTenantDetailsAsync(
+        string id,
+        string landlordId,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(id, out var bookingId))
+        {
+            return null;
+        }
+
+        var landlordGuid = ParseUserId(landlordId);
+        var booking = await database.Bookings.AsNoTracking()
+            .FirstOrDefaultAsync(
+                item => item.Id == bookingId && item.Status == "Confirmed",
+                cancellationToken);
+        if (booking is null)
+        {
+            return null;
+        }
+
+        var property = await database.Properties.AsNoTracking()
+            .FirstOrDefaultAsync(
+                item => item.Id == booking.PropertyId && item.LandlordId == landlordGuid,
+                cancellationToken);
+        if (property is null)
+        {
+            return null;
+        }
+
+        var tenant = await database.Users.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.Id == booking.TenantId, cancellationToken);
+        if (tenant is null)
+        {
+            return null;
+        }
+
+        var contactShared = booking.TenantContactConsentAtUtc is not null;
+        return new ConfirmedTenantDetailsResponse(
+            booking.Id.ToString(),
+            property.Id.ToString(),
+            property.Title,
+            tenant.FullName,
+            contactShared ? tenant.ProfileImageUrl : null,
+            contactShared && !string.IsNullOrWhiteSpace(tenant.Email) ? tenant.Email : null,
+            contactShared && tenant.EmailVerified,
+            contactShared && !string.IsNullOrWhiteSpace(tenant.PhoneNumber) ? tenant.PhoneNumber : null,
+            DateOnly.FromDateTime(booking.CheckInUtc),
+            DateOnly.FromDateTime(booking.CheckOutUtc),
+            booking.ConfirmedAtUtc is null
+                ? null
+                : new DateTimeOffset(DateTime.SpecifyKind(booking.ConfirmedAtUtc.Value, DateTimeKind.Utc)),
+            booking.Status);
     }
 
     public async Task UpdateStatusAsync(
@@ -220,9 +284,14 @@ public sealed class BookingService(
         await LockPropertyAsync(property, cancellationToken);
         await database.Entry(booking).ReloadAsync(cancellationToken);
         await database.Entry(property).ReloadAsync(cancellationToken);
-        if (booking.Status != "Pending")
+        var canCancel = action == "cancel" &&
+            (booking.Status == "Pending" ||
+                booking.Status == "Confirmed" && booking.CheckInUtc > DateTime.UtcNow);
+        if (booking.Status != "Pending" && !canCancel)
         {
-            throw new ApiException(StatusCodes.Status409Conflict, "Only pending requests can be updated.");
+            throw new ApiException(
+                StatusCodes.Status409Conflict,
+                "This booking can no longer be updated.");
         }
         if (action == "accept" && property.Status != "Available")
         {
@@ -248,6 +317,10 @@ public sealed class BookingService(
             "cancel" => "Cancelled",
             _ => throw new InvalidOperationException("The booking action was validated earlier.")
         };
+        if (action == "accept")
+        {
+            booking.ConfirmedAtUtc = DateTime.UtcNow;
+        }
         await database.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
@@ -296,6 +369,10 @@ public sealed class BookingService(
 
     private async Task LockPropertyAsync(Property property, CancellationToken cancellationToken)
     {
+        await database.Properties
+            .FromSqlInterpolated(
+                $"SELECT * FROM `Properties` WHERE `Id` = {property.Id} FOR UPDATE")
+            .SingleAsync(cancellationToken);
         property.BookingVersion++;
         await database.SaveChangesAsync(cancellationToken);
     }
@@ -326,7 +403,11 @@ public sealed class BookingService(
             ? id
             : throw new ApiException(StatusCodes.Status401Unauthorized, "Your account could not be found.");
 
-    private static BookingResponse ToResponse(Booking booking, Property property, User tenant) => new(
+    private static BookingResponse ToResponse(
+        Booking booking,
+        Property property,
+        User tenant,
+        bool includeTenantContacts) => new(
         booking.Id.ToString(),
         booking.PropertyId.ToString(),
         property.Title,
@@ -337,8 +418,10 @@ public sealed class BookingService(
         booking.RentalDurationMonths,
         booking.TotalAmount,
         booking.Status,
-        booking.TenantContactConsentAtUtc is null ? null : tenant.Email,
-        booking.TenantContactConsentAtUtc is null ? null : tenant.PhoneNumber,
-        booking.TenantContactConsentAtUtc is null ? null : tenant.ProfileImageUrl,
+        includeTenantContacts && booking.TenantContactConsentAtUtc is not null &&
+            !string.IsNullOrWhiteSpace(tenant.Email) ? tenant.Email : null,
+        includeTenantContacts && booking.TenantContactConsentAtUtc is not null &&
+            !string.IsNullOrWhiteSpace(tenant.PhoneNumber) ? tenant.PhoneNumber : null,
+        includeTenantContacts && booking.TenantContactConsentAtUtc is not null ? tenant.ProfileImageUrl : null,
         new DateTimeOffset(DateTime.SpecifyKind(booking.CreatedAtUtc, DateTimeKind.Utc)));
 }

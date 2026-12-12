@@ -31,3 +31,18 @@ public sealed record BookingResponse(
     string? TenantPhoneNumber,
     string? TenantProfileImageUrl,
     DateTimeOffset CreatedAt);
+
+/// <summary>Confirmed tenant information visible only to the landlord who owns the property.</summary>
+public sealed record ConfirmedTenantDetailsResponse(
+    string BookingId,
+    string PropertyId,
+    string PropertyTitle,
+    string TenantName,
+    string? TenantProfileImageUrl,
+    string? TenantEmail,
+    bool TenantEmailVerified,
+    string? TenantPhoneNumber,
+    DateOnly CheckInDate,
+    DateOnly CheckOutDate,
+    DateTimeOffset? ConfirmedAt,
+    string Status);

@@ -5,6 +5,7 @@ import { PropertyDetailComponent } from './features/properties/property-detail.c
 import { AuthPageComponent } from './features/auth/auth-page.component';
 import { DashboardComponent } from './features/dashboard/dashboard.component';
 import { EmailActionComponent } from './features/auth/email-action.component';
+import { ConfirmedTenantComponent } from './features/dashboard/confirmed-tenant.component';
 import { authGuard } from './core/auth.guard';
 
 export const routes: Routes = [
@@ -18,5 +19,6 @@ export const routes: Routes = [
   { path: 'resend-verification', component: EmailActionComponent },
   { path: 'reset-password', component: EmailActionComponent },
   { path: 'dashboard', component: DashboardComponent, canActivate: [authGuard] },
+  { path: 'bookings/:id/tenant', component: ConfirmedTenantComponent, canActivate: [authGuard] },
   { path: '**', redirectTo: '' }
 ];

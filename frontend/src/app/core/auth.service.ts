@@ -64,6 +64,12 @@ export class AuthService {
     );
   }
 
+  updateProfile(profile: Pick<User, 'fullName' | 'phoneNumber'>): Observable<User> {
+    return this.http.put<User>(`${API_URL}/profile`, profile).pipe(
+      tap((user) => this.saveUser(user))
+    );
+  }
+
   logout(): void {
     localStorage.removeItem('bharatrent.token');
     localStorage.removeItem('bharatrent.user');

@@ -15,6 +15,9 @@ import { getErrorMessage } from '../../shared/error-message';
   template: `
     <div class="home-page" [attr.lang]="language()">
       <section class="hero">
+        <img class="hero-backdrop"
+          src="https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1600&q=85"
+          alt="" aria-hidden="true" fetchpriority="high">
         <div class="hero-copy">
           <div class="hero-topline">
             <p class="eyebrow">{{ text('A better way to find your next place', 'अपना अगला ठिकाना, आसान तरीके से') }}</p>
@@ -50,6 +53,14 @@ import { getErrorMessage } from '../../shared/error-message';
                 <div class="featured-fallback" aria-hidden="true"><span>⌂</span></div>
               }
               <div class="featured-shade"></div>
+              <div class="featured-photo-note">
+                <span class="photo-note-mark" aria-hidden="true">⌂</span>
+                <span>
+                  <small>{{ text('A considered place in', 'आपका अगला ठिकाना') }}</small>
+                  <strong>{{ property.city }}</strong>
+                  <small>{{ property.propertyType }} · {{ property.maxOccupancy }} {{ text('guests', 'मेहमान') }}</small>
+                </span>
+              </div>
               <div class="featured-copy">
                 <p class="featured-kicker">{{ listingContext(property) }}</p>
                 <h2>{{ property.title }}</h2>
@@ -139,7 +150,7 @@ import { getErrorMessage } from '../../shared/error-message';
                 </div>
                 <div class="property-info">
                   <div class="property-title-row">
-                    <h2>{{ property.title }}</h2><span class="property-arrow">↗</span>
+                    <h2>{{ property.title }}</h2>
                   </div>
                   <p class="property-location"><span aria-hidden="true">⌖</span>{{ property.city }}, {{ property.state }}</p>
                   <div class="property-price">
@@ -170,25 +181,6 @@ import { getErrorMessage } from '../../shared/error-message';
         }
       </section>
 
-      <section class="market-strip" aria-label="BharatRent features">
-        <div class="market-strip-intro">
-          <p class="eyebrow">{{ text('Made for the way India rents', 'भारत के किराये के तौर-तरीकों के लिए') }}</p>
-          <h2>{{ text('Room for every kind of move.', 'हर नए कदम के लिए जगह।') }}</h2>
-        </div>
-        <div class="market-feature">
-          <span class="market-feature-icon" aria-hidden="true">⌖</span>
-          <div><strong>{{ text('Search locally', 'अपने इलाके में खोजें') }}</strong><p>{{ text('City, locality and home type', 'शहर, इलाका और घर का प्रकार') }}</p></div>
-        </div>
-        <div class="market-feature">
-          <span class="market-feature-icon" aria-hidden="true">₹</span>
-          <div><strong>{{ text('Know your rent', 'किराया साफ़-साफ़ जानें') }}</strong><p>{{ text('Monthly or per-night pricing', 'मासिक या प्रति रात किराया') }}</p></div>
-        </div>
-        <div class="market-feature">
-          <span class="market-feature-icon" aria-hidden="true">↗</span>
-          <div><strong>{{ text('Move with clarity', 'आगे बढ़ें, पूरी जानकारी के साथ') }}</strong><p>{{ text('Send a request, no upfront payment', 'अनुरोध भेजें, पहले कोई भुगतान नहीं') }}</p></div>
-        </div>
-      </section>
-
       <section class="how-section section-wrap">
         <div class="section-heading">
           <div><p class="eyebrow">{{ text('A simpler way to settle in', 'नए शहर में बसने का आसान तरीका') }}</p>
@@ -203,7 +195,6 @@ import { getErrorMessage } from '../../shared/error-message';
             <h3>{{ text('Find your fit', 'अपनी पसंद खोजें') }}</h3>
             <p>{{ text('Filter by city, home type, budget and the details that matter to you.',
               'शहर, घर के प्रकार, बजट और अपनी ज़रूरतों के अनुसार फ़िल्टर करें।') }}</p>
-            <span class="journey-connector" aria-hidden="true">→</span>
           </article>
           <article class="journey-card">
             <span class="journey-number">02</span>
@@ -211,7 +202,6 @@ import { getErrorMessage } from '../../shared/error-message';
             <h3>{{ text('Compare the details', 'जानकारी की तुलना करें') }}</h3>
             <p>{{ text('See rent, amenities and availability before deciding what feels right.',
               'फैसला लेने से पहले किराया, सुविधाएँ और उपलब्धता देखें।') }}</p>
-            <span class="journey-connector" aria-hidden="true">→</span>
           </article>
           <article class="journey-card">
             <span class="journey-number">03</span>
@@ -220,32 +210,6 @@ import { getErrorMessage } from '../../shared/error-message';
             <p>{{ text('Send a booking request when you are ready. No payment is taken upfront.',
               'तैयार होने पर बुकिंग अनुरोध भेजें। पहले कोई भुगतान नहीं लिया जाता।') }}</p>
           </article>
-        </div>
-      </section>
-
-      <section class="home-types section-wrap">
-        <div class="section-heading">
-          <div><p class="eyebrow">{{ text('Made for every move', 'हर ज़रूरत के लिए') }}</p>
-            <h2>{{ text('Start with what', 'शुरुआत करें') }}<br>{{ text('you need.', 'अपनी ज़रूरत से।') }}</h2></div>
-          <p class="section-aside">{{ text('From your first apartment to a few nights in a new city, find a stay that fits your journey.',
-            'पहले अपार्टमेंट से नए शहर में कुछ रातों के प्रवास तक—अपनी यात्रा के मुताबिक ठिकाना चुनें।') }}</p>
-        </div>
-        <div class="type-grid">
-          <a class="type-card type-long" routerLink="/explore">
-            <span class="type-index">01 / {{ text('LONG TERM', 'लंबी अवधि') }}</span><span class="type-icon">⌂</span>
-            <h3>{{ text('A home for', 'लंबे समय के लिए') }}<br>{{ text('the long run.', 'अपना घर।') }}</h3>
-            <span class="type-link">{{ text('Explore monthly rentals', 'मासिक किराये देखें') }} ↗</span>
-          </a>
-          <a class="type-card type-short" routerLink="/explore">
-            <span class="type-index">02 / {{ text('SHORT STAY', 'छोटा प्रवास') }}</span><span class="type-icon">☼</span>
-            <h3>{{ text('A good place', 'ठहरने की') }}<br>{{ text('to land.', 'सही जगह।') }}</h3>
-            <span class="type-link">{{ text('Find a short stay', 'छोटा प्रवास खोजें') }} ↗</span>
-          </a>
-          <a class="type-card type-shared" routerLink="/explore">
-            <span class="type-index">03 / {{ text('SHARED LIVING', 'साझा आवास') }}</span><span class="type-icon">⌘</span>
-            <h3>{{ text('Room to grow,', 'साथ में आगे बढ़ने') }}<br>{{ text('together.', 'की जगह।') }}</h3>
-            <span class="type-link">{{ text('See rooms & PGs', 'कमरे और PG देखें') }} ↗</span>
-          </a>
         </div>
       </section>
 

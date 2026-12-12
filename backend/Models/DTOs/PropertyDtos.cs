@@ -50,6 +50,8 @@ public sealed record SavePropertyRequest
 public sealed record PropertyResponse(
     string Id,
     string LandlordId,
+    string LandlordName,
+    string? LandlordProfileImageUrl,
     string Title,
     string Description,
     string PropertyType,
@@ -78,6 +80,20 @@ public sealed record PropertyPageResponse(
     int PageSize,
     long Total);
 
+/// <summary>A date range unavailable for another booking request.</summary>
+public sealed record PropertyUnavailableRange(DateOnly CheckInDate, DateOnly CheckOutDate);
+
+/// <summary>Confirmed or pending date ranges for a rental listing.</summary>
+public sealed record PropertyAvailabilityResponse(
+    string PropertyId,
+    IReadOnlyList<PropertyUnavailableRange> UnavailableRanges);
+
+/// <summary>Non-contact details for an active priority request shown to the listing owner.</summary>
+public sealed record PriorityRequestSummary(
+    string TenantName,
+    DateTimeOffset RequestedAt,
+    DateTimeOffset ExpiresAt);
+
 public sealed record ListingInsightsResponse(
     string PropertyId,
     int ViewCount,
@@ -86,4 +102,5 @@ public sealed record ListingInsightsResponse(
     int PendingBookingCount,
     decimal? LocalAverageMonthlyRent,
     decimal? SuggestedMonthlyRent,
-    string Suggestion);
+    string Suggestion,
+    IReadOnlyList<PriorityRequestSummary> PriorityRequests);

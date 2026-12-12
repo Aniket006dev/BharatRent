@@ -83,8 +83,8 @@ public sealed class PriorityRequestService(
             emailSent = await emailService.SendPriorityRequestAsync(
                 landlord.Email,
                 tenant.FullName,
-                priority.TenantContactConsentAtUtc is null ? null : tenant.Email,
-                priority.TenantContactConsentAtUtc is null ? null : tenant.PhoneNumber,
+                null,
+                null,
                 property.Title,
                 cancellationToken);
         }

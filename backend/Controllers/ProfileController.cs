@@ -18,6 +18,16 @@ public sealed class ProfileController(ProfileService profileService) : Controlle
         return user is null ? NotFound() : Ok(user);
     }
 
+    /// <summary>Updates the signed-in user's name and phone number.</summary>
+    [HttpPut]
+    public async Task<ActionResult<UserResponse>> Update(
+        UpdateProfileRequest request,
+        CancellationToken cancellationToken)
+    {
+        var user = await profileService.UpdateAsync(CurrentUserId(), request, cancellationToken);
+        return Ok(user);
+    }
+
     [HttpPost("photo")]
     [RequestSizeLimit(5 * 1024 * 1024 + 128 * 1024)]
     public async Task<ActionResult<UserResponse>> UploadPhoto(

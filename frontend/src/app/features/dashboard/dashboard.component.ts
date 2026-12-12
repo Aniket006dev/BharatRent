@@ -46,11 +46,52 @@ const requireAtLeastOneRent: ValidatorFn = (control: AbstractControl): Validatio
       @if (loading()) {
         <p class="empty-state" role="status">Loading your dashboard…</p>
       } @else {
+        <section class="dashboard-panel profile-panel">
+          <div class="panel-heading">
+            <div><p class="eyebrow">YOUR PROFILE</p><h2>Personal details</h2></div>
+            <strong class="profile-completion-value">{{ profileCompletion() }}% complete</strong>
+          </div>
+          <div class="profile-completion-track" role="progressbar"
+            [attr.aria-valuenow]="profileCompletion()" aria-valuemin="0" aria-valuemax="100">
+            <span [style.width.%]="profileCompletion()"></span>
+          </div>
+          <form [formGroup]="profileForm" (ngSubmit)="saveProfile()" class="property-form profile-form">
+            <label>Full name
+              <input formControlName="fullName" autocomplete="name" placeholder="Your full name">
+              @if (profileForm.controls.fullName.invalid && profileForm.controls.fullName.touched) {
+                <span class="field-error">Enter at least 2 characters.</span>
+              }
+            </label>
+            <label>Email address
+              <input [value]="user()?.email ?? ''" type="email" readonly>
+              <span class="field-hint">{{ user()?.emailVerified ? 'Verified' : 'Not verified' }} · email cannot be changed here</span>
+            </label>
+            <label>Phone number
+              <input formControlName="phoneNumber" autocomplete="tel" placeholder="+91 98765 43210">
+              @if (profileForm.controls.phoneNumber.invalid && profileForm.controls.phoneNumber.touched) {
+                <span class="field-error">Enter a valid phone number.</span>
+              }
+            </label>
+            <button class="button button-primary" type="submit"
+              [disabled]="profileSaving() || profileForm.invalid">
+              {{ profileSaving() ? 'Saving…' : 'Save profile' }}
+            </button>
+            @if (profileForm.dirty && !profileSaving()) {
+              <button class="text-button profile-cancel" type="button" (click)="cancelProfileEdit()">Cancel changes</button>
+            }
+          </form>
+          @if (profileMessage()) { <p class="notice notice-success" role="status">{{ profileMessage() }}</p> }
+        </section>
+
         <div class="dashboard-stats">
           @if (hasRole('Landlord')) {
             <article><span>Your listings</span><strong>{{ listings().length }}</strong></article>
-            <article><span>Available places</span><strong>{{ availableCount() }}</strong></article>
-            <article><span>Requests to review</span><strong>{{ pendingLandlordCount() }}</strong></article>
+            <article><span>Available</span><strong>{{ availableCount() }}</strong></article>
+            <article><span>Occupied</span><strong>{{ occupiedCount() }}</strong></article>
+            <article><span>Total views</span><strong>{{ totalViews() | number }}</strong></article>
+            <article><span>Pending requests</span><strong>{{ pendingLandlordCount() }}</strong></article>
+            <article><span>Priority requests</span><strong>{{ priorityRequestCount() }}</strong></article>
+            <article><span>Confirmed stays</span><strong>{{ confirmedLandlordCount() }}</strong></article>
           }
           @if (hasRole('Tenant')) {
             <article><span>Your booking requests</span><strong>{{ tenantBookings().length }}</strong></article>
@@ -73,15 +114,18 @@ const requireAtLeastOneRent: ValidatorFn = (control: AbstractControl): Validatio
                         <span class="listing-icon">⌂</span>
                       }
                       <div><h3>{{ listing.title }}</h3><p>{{ listing.city }}, {{ listing.state }} · {{ listing.propertyType }}</p></div>
-                      <span class="status-pill" [class.status-muted]="listing.status !== 'Available'">{{ listing.status }}</span>
+                      <span class="status-pill" [class.status-occupied]="listing.status === 'Occupied'"
+                        [class.status-muted]="listing.status !== 'Available' && listing.status !== 'Occupied'">{{ listing.status }}</span>
                       <p class="listing-insight">
-                        {{ listing.viewCount }} views · {{ listing.activeSearchCount }} matching searches ·
+                        ₹{{ listing.monthlyRent | number }} / month · {{ listing.viewCount }} views ·
+                        {{ listing.activeSearchCount }} matching searches ·
                         {{ listing.activePriorityRequestCount }} priority requests
                       </p>
                       @if (listing.pricingSuggestion) {
                         <p class="notice notice-error listing-insight">{{ listing.pricingSuggestion }}</p>
                       }
                       <div class="listing-actions">
+                        <a class="text-button" [routerLink]="['/properties', listing.id]">View listing</a>
                         <button class="text-button" type="button" (click)="editListing(listing)">Edit</button>
                         @if (listing.status === 'Available') {
                           <button class="text-button" type="button" (click)="deleteListing(listing.id)">Remove</button>
@@ -122,6 +166,9 @@ const requireAtLeastOneRent: ValidatorFn = (control: AbstractControl): Validatio
                       </div>
                     }
                     @if (booking.status === 'Confirmed') {
+                      <a class="text-button" [routerLink]="['/bookings', booking.id, 'tenant']">
+                        View confirmed tenant details
+                      </a>
                       @for (document of documents()[booking.id] ?? []; track document.id) {
                         <button class="text-button" type="button"
                           (click)="openBookingDocument(booking.id, document.id)">
@@ -295,6 +342,8 @@ export class DashboardComponent implements OnInit {
   protected readonly listings = signal<Property[]>([]);
   protected readonly error = signal('');
   protected readonly loading = signal(true);
+  protected readonly profileSaving = signal(false);
+  protected readonly profileMessage = signal('');
   protected readonly saving = signal(false);
   protected readonly changingBooking = signal('');
   protected readonly searchPreferenceSaving = signal(false);
@@ -310,6 +359,26 @@ export class DashboardComponent implements OnInit {
   protected readonly landlordBookings = () =>
     this.bookings().filter((booking) => booking.tenantId !== this.user()?.id);
   protected readonly availableCount = () => this.listings().filter((item) => item.status === 'Available').length;
+  protected readonly occupiedCount = () => this.listings().filter((item) => item.status === 'Occupied').length;
+  protected readonly totalViews = () => this.listings().reduce((total, item) => total + item.viewCount, 0);
+  protected readonly priorityRequestCount = () =>
+    this.listings().reduce((total, item) => total + item.activePriorityRequestCount, 0);
+  protected readonly confirmedLandlordCount = () =>
+    this.landlordBookings().filter((booking) => booking.status === 'Confirmed').length;
+  protected readonly profileCompletion = () => {
+    const user = this.user();
+    if (!user) {
+      return 0;
+    }
+
+    const completedFields = [
+      user.fullName.trim().length > 1,
+      user.phoneNumber.trim().length > 0,
+      user.emailVerified,
+      Boolean(user.profileImageUrl)
+    ].filter(Boolean).length;
+    return Math.round(completedFields / 4 * 100);
+  };
   protected readonly pendingLandlordCount = () =>
     this.landlordBookings().filter((booking) => booking.status === 'Pending').length;
   protected readonly confirmedTenantCount = () =>
@@ -339,9 +408,44 @@ export class DashboardComponent implements OnInit {
     maxMonthlyRent: '',
     needs: ''
   });
+  protected readonly profileForm = this.formBuilder.nonNullable.group({
+    fullName: [this.user()?.fullName ?? '', [Validators.required, Validators.minLength(2), Validators.maxLength(120)]],
+    phoneNumber: [this.user()?.phoneNumber ?? '', [Validators.required, Validators.pattern(/^[+0-9().\-\s]{7,30}$/)]]
+  });
 
   ngOnInit(): void {
+    this.profileForm.patchValue({
+      fullName: this.user()?.fullName ?? '',
+      phoneNumber: this.user()?.phoneNumber ?? ''
+    });
     this.refresh();
+  }
+
+  protected saveProfile(): void {
+    if (this.profileForm.invalid) {
+      this.profileForm.markAllAsTouched();
+      return;
+    }
+
+    this.profileSaving.set(true);
+    this.profileMessage.set('');
+    this.auth.updateProfile(this.profileForm.getRawValue()).subscribe({
+      next: () => {
+        this.profileSaving.set(false);
+        this.profileMessage.set('Your profile has been updated.');
+      },
+      error: (error: unknown) => {
+        this.error.set(getErrorMessage(error));
+        this.profileSaving.set(false);
+      }
+    });
+  }
+
+  protected cancelProfileEdit(): void {
+    this.profileForm.reset({
+      fullName: this.user()?.fullName ?? '',
+      phoneNumber: this.user()?.phoneNumber ?? ''
+    });
   }
 
   protected respond(id: string, action: 'accept' | 'reject' | 'cancel'): void {
@@ -374,7 +478,7 @@ export class DashboardComponent implements OnInit {
       securityDeposit: listing.securityDeposit,
       maxOccupancy: listing.maxOccupancy,
       availableFrom: listing.availableFrom,
-      amenities: listing.amenities.join(', ')
+      amenities: listing.amenities?.join(', ') ?? ''
     });
     document.querySelector('.add-property-panel')?.scrollIntoView({ behavior: 'smooth' });
   }

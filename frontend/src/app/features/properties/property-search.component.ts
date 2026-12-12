@@ -106,7 +106,7 @@ import { getErrorMessage } from '../../shared/error-message';
                   </div>
                 </div>
                 <div class="property-info">
-                  <div class="property-title-row"><h2>{{ property.title }}</h2><span class="property-arrow">↗</span></div>
+                  <div class="property-title-row"><h2>{{ property.title }}</h2></div>
                   <p class="property-location"><span aria-hidden="true">⌖</span>{{ property.city }}, {{ property.state }}</p>
                   <div class="property-price">
                     @if (property.monthlyRent > 0) {

@@ -33,9 +33,20 @@ public sealed class PropertiesController(
     {
         var property = await propertyService.GetAsync(
             id,
+            User.FindFirstValue(ClaimTypes.NameIdentifier),
             User.IsInRole("Tenant"),
             cancellationToken);
         return property is null ? NotFound() : Ok(property);
+    }
+
+    /// <summary>Returns unavailable booking date ranges without exposing tenant information.</summary>
+    [HttpGet("{id}/availability")]
+    public async Task<ActionResult<PropertyAvailabilityResponse>> Availability(
+        string id,
+        CancellationToken cancellationToken)
+    {
+        var availability = await propertyService.GetAvailabilityAsync(id, cancellationToken);
+        return availability is null ? NotFound() : Ok(availability);
     }
 
     [Authorize(Roles = "Landlord")]

@@ -6,6 +6,9 @@ import {
   Booking,
   BookingDocument,
   BookingDocumentDownload,
+  ConfirmedTenantDetails,
+  ListingInsights,
+  PropertyAvailability,
   PriorityRequest,
   Property,
   PropertyPage,
@@ -38,6 +41,18 @@ export class PropertyService {
 
   get(id: string): Observable<Property> {
     return this.http.get<Property>(`${API_URL}/properties/${id}`);
+  }
+
+  getListingInsights(id: string): Observable<ListingInsights> {
+    return this.http.get<ListingInsights>(`${API_URL}/properties/${id}/insights`);
+  }
+
+  getPropertyAvailability(id: string): Observable<PropertyAvailability> {
+    return this.http.get<PropertyAvailability>(`${API_URL}/properties/${id}/availability`);
+  }
+
+  getConfirmedTenantDetails(bookingId: string): Observable<ConfirmedTenantDetails> {
+    return this.http.get<ConfirmedTenantDetails>(`${API_URL}/bookings/${bookingId}/tenant-details`);
   }
 
   createBooking(
