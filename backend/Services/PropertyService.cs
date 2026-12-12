@@ -83,21 +83,27 @@ public sealed class PropertyService(
         return new PropertyPageResponse(responses, page, pageSize, total);
     }
 
-    public async Task<PropertyResponse?> GetAsync(string id, CancellationToken cancellationToken)
+    public async Task<PropertyResponse?> GetAsync(
+        string id,
+        bool countView,
+        CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(id, out var propertyId))
         {
             return null;
         }
 
-        var incremented = await database.Properties
-            .Where(item => item.Id == propertyId && item.Status == "Available")
-            .ExecuteUpdateAsync(
-                update => update.SetProperty(item => item.ViewCount, item => item.ViewCount + 1),
-                cancellationToken);
-        if (incremented == 0)
+        if (countView)
         {
-            return null;
+            var incremented = await database.Properties
+                .Where(item => item.Id == propertyId && item.Status == "Available")
+                .ExecuteUpdateAsync(
+                    update => update.SetProperty(item => item.ViewCount, item => item.ViewCount + 1),
+                    cancellationToken);
+            if (incremented == 0)
+            {
+                return null;
+            }
         }
 
         var property = await database.Properties.AsNoTracking()
@@ -109,7 +115,11 @@ public sealed class PropertyService(
             return null;
         }
 
-        await SendViewAlertIfNeededAsync(property, cancellationToken);
+        if (countView)
+        {
+            await SendViewAlertIfNeededAsync(property, cancellationToken);
+        }
+
         var responses = await ToResponsesAsync([property], cancellationToken);
         return responses[0];
     }

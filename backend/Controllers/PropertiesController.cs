@@ -31,7 +31,10 @@ public sealed class PropertiesController(
     [HttpGet("{id}")]
     public async Task<ActionResult<PropertyResponse>> Get(string id, CancellationToken cancellationToken)
     {
-        var property = await propertyService.GetAsync(id, cancellationToken);
+        var property = await propertyService.GetAsync(
+            id,
+            User.IsInRole("Tenant"),
+            cancellationToken);
         return property is null ? NotFound() : Ok(property);
     }
 
